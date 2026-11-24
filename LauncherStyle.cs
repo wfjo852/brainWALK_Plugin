@@ -103,6 +103,103 @@ internal sealed class LauncherButton : Button
     }
 }
 
+// 첫 화면의 게임 선택 카드: 아이콘 + 제목 + 설명. 카드 전체가 버튼처럼 동작한다(클릭, Enter/Space).
+internal sealed class GameTile : Control
+{
+    private readonly Image? _icon;
+    private readonly string _title;
+    private readonly string _description;
+    private bool _hovered;
+    private bool _pressed;
+
+    public GameTile(string title, string description, Image? icon)
+    {
+        _title = title;
+        _description = description;
+        _icon = icon;
+        Text = title;
+        AccessibleName = title;
+        AccessibleDescription = description;
+        AccessibleRole = AccessibleRole.PushButton;
+        Cursor = Cursors.Hand;
+        TabStop = true;
+        BackColor = Color.White;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hovered = _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Focus(); Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+    protected override bool IsInputKey(Keys keyData) => keyData is Keys.Enter or Keys.Space || base.IsInputKey(keyData);
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        if (e.KeyCode is Keys.Enter or Keys.Space) OnClick(EventArgs.Empty);
+        base.OnKeyUp(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        float scale = DeviceDpi / 96f;
+
+        var fill = !Enabled ? Color.FromArgb(240, 242, 238)
+            : _pressed ? Color.FromArgb(226, 237, 218)
+            : _hovered ? Color.FromArgb(236, 244, 230)
+            : Color.FromArgb(247, 250, 245);
+        var border = _hovered || Focused ? LauncherTheme.Green : Color.FromArgb(226, 233, 221);
+        using (var path = LauncherTheme.Rounded(new RectangleF(1, 1, Width - 2, Height - 2), 18 * scale))
+        using (var brush = new SolidBrush(fill))
+        using (var pen = new Pen(border, (_hovered || Focused ? 2 : 1) * scale))
+        {
+            g.FillPath(brush, path);
+            g.DrawPath(pen, path);
+        }
+
+        int pad = (int)(16 * scale);
+        int iconSize = Height - pad * 2;
+        var iconRect = new Rectangle(pad, pad, iconSize, iconSize);
+        if (_icon is not null)
+        {
+            using var clip = LauncherTheme.Rounded(iconRect, 16 * scale);
+            var state = g.Save();
+            g.SetClip(clip);
+            g.DrawImage(_icon, iconRect);
+            g.Restore(state);
+        }
+        else
+        {
+            using var clip = LauncherTheme.Rounded(iconRect, 16 * scale);
+            using var placeholder = new SolidBrush(Color.FromArgb(223, 235, 214));
+            g.FillPath(placeholder, clip);
+        }
+
+        int textLeft = iconRect.Right + pad;
+        int textWidth = Width - textLeft - pad - (int)(24 * scale);
+        using var titleFont = new Font(Font.FontFamily, 14F, FontStyle.Bold);
+        using var descFont = new Font(Font.FontFamily, 9F);
+        var color = Enabled ? LauncherTheme.Ink : LauncherTheme.Muted;
+        TextRenderer.DrawText(g, _title, titleFont,
+            new Rectangle(textLeft, pad + (int)(6 * scale), textWidth, (int)(32 * scale)), color,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, _description, descFont,
+            new Rectangle(textLeft, pad + (int)(42 * scale), textWidth, Height - pad * 2 - (int)(42 * scale)), LauncherTheme.Muted,
+            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
+        TextRenderer.DrawText(g, "›", titleFont,
+            new Rectangle(Width - pad - (int)(20 * scale), 0, (int)(20 * scale), Height), LauncherTheme.Green,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+}
+
 internal sealed class LauncherBackdrop : Panel
 {
     private readonly Image _logo;

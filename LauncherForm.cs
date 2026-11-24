@@ -35,7 +35,7 @@ public sealed class LauncherForm : Form
         "게스트 아이디를 만들고 LiDAR·심박계와 함께 걷기 게임을 시작합니다.", LoadTileIcon("game_unity.png"));
     private readonly GameTile _minigameTile = new("미니게임",
         "Femto 카메라 앞에서 몸을 움직여 즐기는 게임입니다. 누르면 바로 실행됩니다.", LoadTileIcon("game_minigame.png"));
-    private readonly LinkLabel _backLink = new() { Text = "‹  게임 선택으로", BackColor = Color.White };
+    private readonly Button _backButton = new LauncherButton { Text = "‹  뒤로", AccessibleName = "게임 선택 화면으로 돌아가기" };
     // 창이 뜨기 전에는 Control.Visible이 항상 false이므로 현재 화면을 따로 기억한다.
     private bool _onHome = true;
 
@@ -72,7 +72,7 @@ public sealed class LauncherForm : Form
         };
         _unityTile.Click += (_, _) => ShowUnityGame();
         _minigameTile.Click += async (_, _) => await RunMinigameAsync();
-        _backLink.LinkClicked += (_, _) => ShowHome();
+        _backButton.Click += (_, _) => ShowHome();
     }
 
     private void BuildUi()
@@ -101,11 +101,10 @@ public sealed class LauncherForm : Form
         _homePage.Controls.AddRange([_unityTile, _minigameTile]);
 
         // brainWALK(Unity) 게임 화면: 게스트 아이디 + 장치 설정 + 게임 시작
-        _backLink.SetBounds(32, 30, 200, 28);
-        _backLink.Font = new Font(Font.FontFamily, 9F, FontStyle.Bold);
-        _backLink.LinkColor = _backLink.ActiveLinkColor = LauncherTheme.Green;
-        _backLink.TabIndex = 9;
-        _unityPage.Controls.Add(_backLink);
+        _backButton.SetBounds(36, 24, 100, 36);
+        _backButton.Font = new Font(Font.FontFamily, 9F, FontStyle.Bold);
+        _backButton.TabIndex = 9;
+        _unityPage.Controls.Add(_backButton);
         _historyButton.SetBounds(348, 24, 100, 36);
         _historyButton.Font = new Font(Font.FontFamily, 9F, FontStyle.Bold);
         _historyButton.TabIndex = 7;

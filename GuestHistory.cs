@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 
 namespace BrainWalk;
@@ -34,11 +33,10 @@ internal static class GuestHistory
 internal sealed class GuestHistoryForm : Form
 {
     private readonly string _serverUrl;
-    private readonly ListView _list = new()
+    private readonly GuestListView _list = new() { Dock = DockStyle.Fill };
+    private readonly Label _status = new()
     {
-        Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false,
-        HideSelection = false, BorderStyle = BorderStyle.FixedSingle, GridLines = false,
-        BackColor = Color.White, ForeColor = LauncherTheme.Ink
+        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = LauncherTheme.Muted, AutoEllipsis = true
     };
     private readonly Button _openButton = new LauncherButton { Text = "결과 페이지 보기   →", Primary = true, Dock = DockStyle.Fill, Enabled = false };
 
@@ -82,18 +80,34 @@ internal sealed class GuestHistoryForm : Form
                 $"{guest.RestingHr} BPM", guest.GuestId
             ]) { Tag = guest });
         }
-        layout.Controls.Add(_list, 0, 2);
+        // 표를 흰 둥근 카드 안에 넣어 런처의 다른 화면과 같은 느낌을 준다.
+        var card = new LauncherCard
+        {
+            Dock = DockStyle.Fill, Radius = 18, Padding = new Padding(10, 10, 10, 12), Margin = Padding.Empty,
+            BorderColor = Color.FromArgb(228, 235, 222)
+        };
+        if (_list.Items.Count > 0)
+        {
+            card.Controls.Add(_list);
+        }
+        else
+        {
+            card.Controls.Add(new Label
+            {
+                Text = "아직 이 PC에서 만든 게스트가 없어요.\n게스트를 만들면 여기에 표시됩니다.",
+                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = LauncherTheme.Muted, BackColor = Color.White
+            });
+        }
+        layout.Controls.Add(card, 0, 2);
 
         var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Padding = new Padding(0, 16, 0, 0), Margin = Padding.Empty, BackColor = BackColor };
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
         actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var empty = new Label
-        {
-            Text = _list.Items.Count == 0 ? "아직 이 PC에서 만든 게스트가 없어요." : $"총 {_list.Items.Count}명",
-            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = LauncherTheme.Muted
-        };
+        _status.Text = _list.Items.Count == 0 ? "아직 이 PC에서 만든 게스트가 없어요." : $"총 {_list.Items.Count}명";
+        var empty = _status;
         var close = new LauncherButton { Text = "닫기", Dock = DockStyle.Fill, Margin = new Padding(12, 0, 0, 0), BackColor = BackColor };
         close.Click += (_, _) => Close();
         _openButton.BackColor = BackColor;
@@ -112,17 +126,21 @@ internal sealed class GuestHistoryForm : Form
         if (_list.Items.Count > 0) _list.Items[0].Selected = true;
     }
 
-    private void OpenSelected()
+    private async void OpenSelected()
     {
-        if (_list.SelectedItems.Count == 0 || _list.SelectedItems[0].Tag is not GuestRecord guest) return;
-        var url = GuestApi.ResultPageUrl(_serverUrl, guest.GuestId);
+        if (!_openButton.Enabled || _list.SelectedItems.Count == 0 || _list.SelectedItems[0].Tag is not GuestRecord guest) return;
+        _openButton.Enabled = false;
+        _status.ForeColor = LauncherTheme.Muted;
+        _status.Text = $"{guest.Name}님 결과 화면을 여는 중…";
         try
         {
-            Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+            // 런처 안 웹 창에서 로그인 페이지를 열고 게스트 ID 입력과 로그인을 자동으로 한다.
+            _status.Text = await GuestResultWindow.OpenAsync(this, _serverUrl, guest.GuestId, guest.Name, Icon);
+            _status.ForeColor = LauncherTheme.Green;
         }
-        catch (Exception ex)
+        finally
         {
-            MessageBox.Show(this, $"브라우저를 열지 못했습니다: {ex.Message}\n{url}", "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _openButton.Enabled = _list.SelectedItems.Count > 0;
         }
     }
 }

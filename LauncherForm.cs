@@ -21,6 +21,8 @@ public sealed class LauncherForm : Form
     private readonly Label _guestIdxLabel = new() { ForeColor = LauncherTheme.Green, BackColor = Color.White, TextAlign = ContentAlignment.MiddleCenter, AccessibleName = "게스트 번호" };
     private readonly Label _guestInfoLabel = new() { ForeColor = LauncherTheme.Muted, BackColor = Color.White, TextAlign = ContentAlignment.MiddleCenter };
     private readonly Button _resetGuestButton = new LauncherButton { Text = "다시 만들기" };
+    private readonly Button _guestResultButton = new LauncherButton { Text = "결과 보기   →", AccessibleName = "이 게스트 결과 보기" };
+    private string _guestDisplayName = "";
     // 이미 발급받은 게스트 번호를 아는 경우 직접 입력하는 화면.
     private readonly Panel _guestManual = new() { BackColor = Color.White, Visible = false };
     private readonly TextBox _manualGuestId = new() { BorderStyle = BorderStyle.None, PlaceholderText = "게스트 번호", AccessibleName = "게스트 번호 직접 입력" };
@@ -53,6 +55,7 @@ public sealed class LauncherForm : Form
         _runButton.Click += async (_, _) => await RunGameAsync();
         _createGuestButton.Click += async (_, _) => await CreateGuestAsync();
         _resetGuestButton.Click += (_, _) => ShowGuestInput(clear: true);
+        _guestResultButton.Click += async (_, _) => await OpenGuestResultAsync();
         _useGuestIdButton.Click += (_, _) => UseManualGuestId();
         _modeLink.LinkClicked += (_, _) =>
         {
@@ -181,8 +184,10 @@ public sealed class LauncherForm : Form
         _guestInfoLabel.BackColor = resultBox.FillColor;
         _guestInfoLabel.Font = new Font(Font.FontFamily, 9F);
         resultBox.Controls.AddRange([resultCaption, _guestIdxLabel, _guestInfoLabel]);
-        _resetGuestButton.SetBounds(0, rowGap * 3 + 2, 412, 46);
-        _guestResult.Controls.AddRange([resultBox, _resetGuestButton]);
+        // 아래 '장치 설정 | 게임 시작하기' 줄과 같은 비율: 다시 만들기는 작게, 결과 보기는 크게.
+        _resetGuestButton.SetBounds(0, rowGap * 3 + 2, 126, 46);
+        _guestResultButton.SetBounds(138, rowGap * 3 + 2, 274, 46);
+        _guestResult.Controls.AddRange([resultBox, _resetGuestButton, _guestResultButton]);
 
         _manualGuestId.KeyPress += (_, e) => e.Handled = char.IsWhiteSpace(e.KeyChar);
         var manualHint = new Label
@@ -247,6 +252,7 @@ public sealed class LauncherForm : Form
         catch { /* 기록을 읽지 못해도 직접 입력한 번호는 그대로 사용한다. */ }
 
         _guestIdx = guestId;
+        _guestDisplayName = known?.Name ?? $"게스트 {guestId}";
         _guestIdxLabel.Text = guestId;
         _guestInfoLabel.Text = known is null
             ? "직접 입력한 번호"
@@ -298,6 +304,7 @@ public sealed class LauncherForm : Form
             {
                 MessageBox.Show(this, $"게스트 목록을 저장하지 못했습니다: {ex.Message}", "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+            _guestDisplayName = name;
             _guestIdxLabel.Text = _guestIdx;
             _guestInfoLabel.Text = $"{name} · {birthday:yyyy-MM-dd} · 안정시 {restingHr} BPM";
             _guestInput.Visible = false;
@@ -339,6 +346,24 @@ public sealed class LauncherForm : Form
     {
         if (disposing) _pluginProcess?.Dispose();
         base.Dispose(disposing);
+    }
+
+    // 지금 화면의 게스트로 결과 화면을 바로 연다(로그인 페이지에 번호 입력 + 로그인 자동).
+    private async Task OpenGuestResultAsync()
+    {
+        if (_guestIdx is null || !_guestResultButton.Enabled) return;
+        _guestResultButton.Enabled = false;
+        _status.Text = $"●  {_guestDisplayName}님 결과 화면을 여는 중...";
+        try
+        {
+            _config.Reload();
+            string serverUrl = _config.Get("server", "url", GuestApi.DefaultServerUrl);
+            _status.Text = "●  " + await GuestResultWindow.OpenAsync(this, serverUrl, _guestIdx, _guestDisplayName, Icon);
+        }
+        finally
+        {
+            _guestResultButton.Enabled = true;
+        }
     }
 
     private void OpenHistory()

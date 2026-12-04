@@ -26,6 +26,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="icon/Run_icon.png" LogicalName="BrainWalk.RunIcon.png" />
+    <!-- 첫 화면 게임 선택 카드 아이콘. 파일을 바꾸고 다시 빌드하면 교체된다. -->
+    <EmbeddedResource Include="icon/game_unity.png" LogicalName="BrainWalk.game_unity.png" Condition="Exists('icon/game_unity.png')" />
+    <EmbeddedResource Include="icon/game_minigame.png" LogicalName="BrainWalk.game_minigame.png" Condition="Exists('icon/game_minigame.png')" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="System.IO.Ports" Version="9.0.0" />
     <Content Include="lidar_config.json" CopyToOutputDirectory="PreserveNewest" />

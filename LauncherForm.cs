@@ -30,6 +30,17 @@ public sealed class LauncherForm : Form
     private readonly LinkLabel _modeLink = new() { Text = "번호 직접 입력", TextAlign = ContentAlignment.MiddleRight, BackColor = Color.White };
     private string? _guestIdx;
 
+    // 첫 화면(게임 선택)과 brainWALK(Unity) 게임 화면. 아래 상태 표시줄은 두 화면이 함께 쓴다.
+    private readonly Panel _homePage = new() { BackColor = Color.Transparent };
+    private readonly Panel _unityPage = new() { BackColor = Color.Transparent, Visible = false };
+    private readonly GameTile _unityTile = new("brainWALK 걷기 게임",
+        "게스트 아이디를 만들고 LiDAR·심박계와 함께 걷기 게임을 시작합니다.", LoadTileIcon("game_unity.png"));
+    private readonly GameTile _minigameTile = new("미니게임",
+        "Femto 카메라 앞에서 몸을 움직여 즐기는 게임입니다. 누르면 바로 실행됩니다.", LoadTileIcon("game_minigame.png"));
+    private readonly Button _backButton = new LauncherButton { Text = "‹  뒤로", AccessibleName = "게임 선택 화면으로 돌아가기" };
+    // 창이 뜨기 전에는 Control.Visible이 항상 false이므로 현재 화면을 따로 기억한다.
+    private bool _onHome = true;
+
     private Process? _pluginProcess;
 
     public LauncherForm()
@@ -62,39 +73,60 @@ public sealed class LauncherForm : Form
             if (_guestManual.Visible) ShowGuestInput(clear: false);
             else ShowManualInput();
         };
+        _unityTile.Click += (_, _) => ShowUnityGame();
+        _minigameTile.Click += async (_, _) => await RunMinigameAsync();
+        _backButton.Click += (_, _) => ShowHome();
     }
 
     private void BuildUi()
     {
         var root = new LauncherBackdrop { Dock = DockStyle.Fill };
         var card = new LauncherCard { Location = new Point(448, 14), Size = new Size(484, 534) };
-        void AddLabel(string text, int x, int y, int width, int height, float size, Color color, bool bold = false)
+        _homePage.Bounds = _unityPage.Bounds = new Rectangle(0, 0, 484, 446);
+        void AddLabel(Control parent, string text, int x, int y, int width, int height, float size, Color color, bool bold = false)
         {
-            card.Controls.Add(new Label
+            parent.Controls.Add(new Label
             {
                 Text = text, Location = new Point(x, y), Size = new Size(width, height),
                 Font = new Font(Font.FontFamily, size, bold ? FontStyle.Bold : FontStyle.Regular),
                 ForeColor = color, BackColor = Color.White
             });
         }
-        AddLabel("LET’S WALK TOGETHER", 36, 32, 300, 24, 9, LauncherTheme.Green, true);
+
+        // 첫 화면: 게임 선택
+        AddLabel(_homePage, "LET’S WALK TOGETHER", 36, 32, 300, 24, 9, LauncherTheme.Green, true);
+        AddLabel(_homePage, "어떤 게임을 할까요?", 32, 68, 424, 46, 22, LauncherTheme.Ink, true);
+        AddLabel(_homePage, "하고 싶은 게임을 눌러 주세요.", 36, 121, 412, 28, 10, LauncherTheme.Muted);
+        _unityTile.SetBounds(36, 160, 412, 128);
+        _unityTile.TabIndex = 0;
+        _minigameTile.SetBounds(36, 304, 412, 128);
+        _minigameTile.TabIndex = 1;
+        _homePage.Controls.AddRange([_unityTile, _minigameTile]);
+
+        // brainWALK(Unity) 게임 화면: 게스트 아이디 + 장치 설정 + 게임 시작
+        _backButton.SetBounds(36, 24, 100, 36);
+        _backButton.Font = new Font(Font.FontFamily, 9F, FontStyle.Bold);
+        _backButton.TabIndex = 9;
+        _unityPage.Controls.Add(_backButton);
         _historyButton.SetBounds(348, 24, 100, 36);
         _historyButton.Font = new Font(Font.FontFamily, 9F, FontStyle.Bold);
         _historyButton.TabIndex = 7;
-        card.Controls.Add(_historyButton);
-        AddLabel("오늘도, 가볍게 한 걸음.", 32, 68, 424, 46, 22, LauncherTheme.Ink, true);
-        AddLabel("게임과 함께 즐거운 산책을 시작해 보세요.", 36, 121, 290, 28, 10, LauncherTheme.Muted);
+        _unityPage.Controls.Add(_historyButton);
+        AddLabel(_unityPage, "오늘도, 가볍게 한 걸음.", 32, 68, 424, 46, 22, LauncherTheme.Ink, true);
+        AddLabel(_unityPage, "게임과 함께 즐거운 산책을 시작해 보세요.", 36, 121, 290, 28, 10, LauncherTheme.Muted);
         _modeLink.SetBounds(328, 121, 120, 28);
         _modeLink.Font = new Font(Font.FontFamily, 9F, FontStyle.Bold);
         _modeLink.LinkColor = _modeLink.ActiveLinkColor = LauncherTheme.Green;
         _modeLink.TabIndex = 8;
-        card.Controls.Add(_modeLink);
-        BuildGuestUi(card, new Rectangle(36, 160, 412, 206));
+        _unityPage.Controls.Add(_modeLink);
+        BuildGuestUi(_unityPage, new Rectangle(36, 160, 412, 206));
 
         _settingsButton.SetBounds(36, 382, 126, 56);
         _settingsButton.TabIndex = 5;
         _runButton.SetBounds(174, 382, 274, 56);
         _runButton.TabIndex = 6;
+        _unityPage.Controls.AddRange([_settingsButton, _runButton]);
+
         var statusBox = new LauncherCard
         {
             Location = new Point(36, 454), Size = new Size(412, 56),
@@ -105,11 +137,145 @@ public sealed class LauncherForm : Form
         _status.Font = new Font(Font.FontFamily, 9F);
         _status.AccessibleName = "실행 상태";
         statusBox.Controls.Add(_status);
-        card.Controls.AddRange([_settingsButton, _runButton, statusBox]);
+        card.Controls.AddRange([_homePage, _unityPage, statusBox]);
         root.Controls.Add(card);
         Controls.Add(root);
-        AcceptButton = _createGuestButton;
-        ActiveControl = _guestName;
+        ShowHome();
+    }
+
+    // 게임 선택 카드 아이콘: 실행 폴더의 icon\<이름>이 있으면 그것을, 없으면 exe에 넣어 둔 기본 아이콘을 쓴다.
+    // (아이콘을 바꾸려면 저장소의 icon\ 파일을 교체해 다시 빌드하거나, 배포 폴더의 icon\ 파일만 바꾸면 된다.)
+    private static Image? LoadTileIcon(string fileName)
+    {
+        try
+        {
+            string external = Path.Combine(AppContext.BaseDirectory, "icon", fileName);
+            if (File.Exists(external))
+            {
+                using var file = new MemoryStream(File.ReadAllBytes(external));
+                return new Bitmap(Image.FromStream(file));
+            }
+            using var stream = typeof(LauncherForm).Assembly.GetManifestResourceStream($"BrainWalk.{fileName}");
+            if (stream is null) return null;
+            using var image = Image.FromStream(stream);
+            return new Bitmap(image);
+        }
+        catch { return null; }
+    }
+
+    private void ShowHome()
+    {
+        _onHome = true;
+        _unityPage.Visible = false;
+        _homePage.Visible = true;
+        AcceptButton = null;
+        _unityTile.Focus();
+        ActiveControl = _unityTile;
+        UpdatePathStatus();
+    }
+
+    private void ShowUnityGame()
+    {
+        _onHome = false;
+        _homePage.Visible = false;
+        _unityPage.Visible = true;
+        if (_guestResult.Visible)
+        {
+            AcceptButton = _runButton;
+            _runButton.Focus();
+        }
+        else if (_guestManual.Visible)
+        {
+            AcceptButton = _useGuestIdButton;
+            _manualGuestId.Focus();
+        }
+        else
+        {
+            AcceptButton = _createGuestButton;
+            _guestName.Focus();
+        }
+        UpdatePathStatus();
+    }
+
+    private async Task RunMinigameAsync()
+    {
+        string? agentExe = MinigameRunner.FindAgentExe();
+        if (agentExe is null)
+        {
+            _status.Text = "미니게임 파일을 찾을 수 없습니다.";
+            MessageBox.Show(this, $"미니게임 실행 파일({MinigameRunner.AgentExeName})을 찾을 수 없습니다.\n런처 폴더 안에 minigame 폴더가 함께 있는지 확인해주세요.",
+                "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        if (MinigameRunner.HasNonAsciiPath(agentExe))
+        {
+            _status.Text = "미니게임 폴더 경로에 한글이 있습니다.";
+            MessageBox.Show(this, $"미니게임은 폴더 경로에 한글 등 영문이 아닌 글자가 있으면 동작하지 않습니다.\n영문/숫자로만 된 폴더로 옮겨주세요.\n\n{agentExe}",
+                "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        string femtoVid = _config.Get("femto", "usb_vid", DeviceCheck.DefaultFemtoVendorId);
+        if (!DeviceCheck.IsUsbVendorPresent(femtoVid))
+        {
+            _status.Text = "Femto 카메라가 연결되어 있지 않습니다.";
+            MessageBox.Show(this, "Femto 카메라가 연결되어 있지 않습니다.\nUSB 3 포트 연결과 전원을 확인한 뒤 다시 시도해주세요.", "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        _unityTile.Enabled = _minigameTile.Enabled = false;
+        try
+        {
+            if (!MinigameRunner.IsMetadataRegistered(femtoVid))
+            {
+                string? script = MinigameRunner.FindMetadataScript(agentExe);
+                var answer = MessageBox.Show(this,
+                    "이 PC에서 Femto 카메라를 처음 사용합니다.\n카메라 설정을 Windows에 한 번 등록해야 합니다 (관리자 권한 필요).\n\n지금 등록할까요?",
+                    "brainWALK", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (answer == DialogResult.Yes && script is not null)
+                {
+                    _status.Text = "Femto 카메라 설정을 등록하는 중...";
+                    if (await MinigameRunner.RegisterMetadataAsync(script))
+                    {
+                        MessageBox.Show(this, "등록했습니다. 카메라 USB를 한 번 뽑았다 다시 꽂은 뒤 확인을 눌러주세요.",
+                            "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    else
+                    {
+                        MessageBox.Show(this, "카메라 설정을 등록하지 못했습니다. 미니게임은 그대로 실행하지만 카메라가 동작하지 않을 수 있습니다.",
+                            "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+                else if (answer == DialogResult.Yes)
+                {
+                    MessageBox.Show(this, "등록 스크립트(obsensor_metadata_win10.ps1)를 찾지 못했습니다.", "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+
+            if (MinigameRunner.IsCameraAccessDenied())
+            {
+                var answer = MessageBox.Show(this,
+                    "Windows 설정에서 카메라 사용이 꺼져 있어 Femto 카메라를 열 수 없습니다.\n'카메라 액세스'와 '데스크톱 앱이 카메라에 액세스하도록 허용'을 켜 주세요.\n\n카메라 설정 화면을 열까요?",
+                    "brainWALK", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (answer == DialogResult.Yes) MinigameRunner.OpenCameraPrivacySettings();
+                return;
+            }
+
+            _status.Text = "미니게임을 준비하는 중...";
+            if (await MinigameRunner.KillRunningAgentsAsync() > 0) await Task.Delay(500);
+            using var agent = MinigameRunner.Start(agentExe);
+            if (agent is null) throw new InvalidOperationException("미니게임을 시작하지 못했습니다.");
+            _status.Text = "●  미니게임을 실행했습니다. 처음에는 카메라 준비에 수십 초 걸릴 수 있습니다.";
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "미니게임 실행 중 오류가 발생했습니다.";
+            MessageBox.Show(this, ex.Message, "brainWALK", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _unityTile.Enabled = _minigameTile.Enabled = true;
+        }
     }
 
     private void BuildGuestUi(Control card, Rectangle bounds)
@@ -333,6 +499,11 @@ public sealed class LauncherForm : Form
 
     private void UpdatePathStatus()
     {
+        if (_onHome)
+        {
+            _status.Text = "●  하고 싶은 게임을 선택해 주세요.";
+            return;
+        }
         _status.Text = !File.Exists(GamePath)
             ? "●  장치 설정 > 설정 탭에서 게임 실행 파일을 선택해 주세요."
             : _guestIdx is null

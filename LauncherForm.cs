@@ -513,6 +513,31 @@ public sealed class LauncherForm : Form
                 : $"●  준비 완료 · 게스트 번호 {_guestIdx} · {Path.GetFileName(GamePath)}";
     }
 
+    // 런처를 닫으면 LiDAR/ANT 플러그인을 무조건 종료한다. LiDAR가 계속 돌며 마우스를 움직이거나
+    // ANT 동글을 점유한 채 백그라운드에 남지 않게 한다. (강제 종료로 이 코드가 못 돌 때는 PluginJob이 대신 끝낸다)
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        StopPlugin();
+        base.OnFormClosed(e);
+    }
+
+    private void StopPlugin()
+    {
+        var plugin = _pluginProcess;
+        _pluginProcess = null;
+        if (plugin is null) return;
+        using (plugin)
+        {
+            try
+            {
+                if (plugin.HasExited) return;
+                plugin.Kill(entireProcessTree: true);
+                plugin.WaitForExit(3000);
+            }
+            catch { /* 이미 종료되었거나 접근 권한이 없음 */ }
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing) _pluginProcess?.Dispose();
@@ -716,6 +741,8 @@ public sealed class LauncherForm : Form
             PluginStartResult.Delete();
             _pluginProcess = Process.Start(new ProcessStartInfo(selfPath, "-console") { UseShellExecute = true });
             if (_pluginProcess is null) throw new InvalidOperationException("플러그인 프로세스를 시작하지 못했습니다.");
+            // 런처가 어떻게 끝나든(강제 종료 포함) LiDAR/ANT 플러그인도 함께 끝나게 묶어 둔다.
+            PluginJob.Track(_pluginProcess);
 
             // LiDAR와 ANT는 선택 장치다. 콘솔 플러그인이 남기는 상태 파일로 연결 결과를 확인하고,
             // 실패한 장치가 있으면 경고만 띄운 뒤 게임을 계속 진행한다.

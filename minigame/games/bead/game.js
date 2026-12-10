@@ -29,6 +29,7 @@ const MIRROR = true;
 // ───────── 규칙 숫자 (어르신 기준으로 넉넉하게) ─────────
 const RULE = {
   swipeSpeed: 0.8,        // 손이 이 빠르기(m/s) 이상일 때만 꿰기 (가만히 댄 손은 안 꿰짐)
+  handGap: 0.3,           // 손이 이 시간(초)보다 짧게 끊겼다 다시 보이면, 마지막 위치부터 선을 이어 꿰기 판정
   centerHit: 0.65,        // 손이 지나간 선이 구슬 중심에서 반지름의 이만큼 안을 지나면 꿰어짐
   bombTouch: 0.85,        // 폭탄: 손(또는 지나간 선)이 반지름의 이만큼 안에 닿으면
   bombLoss: 3,            // 폭탄에 닿으면 잃는 구슬 수
@@ -41,6 +42,7 @@ const RULE = {
 };
 const BEAD_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa', '#f783ac'];
 const HANDS = [J.HandRight, J.HandLeft];
+const WRIST = { [J.HandRight]: J.WristRight, [J.HandLeft]: J.WristLeft };
 
 // ───────── 준비 ─────────
 const client = new FemtoClient({ sim: SIM });   // 그림자뷰: 영상은 안 보이지만 사람 모양(마스크)이 영상과 함께 옴
@@ -193,18 +195,33 @@ function launch(kind, from) {
 }
 
 // ───────── 손 = 칼날: 빠르게 지나간 선으로 꿰기 ─────────
+/**
+ * 손 자리: 손 관절이 확실하면(신뢰도 2 이상) 손, 아니면 손목.
+ * 카메라에서 멀어지면(약 2.5m~) 손 관절이 자주 끊기거나 흔들려서, 더 안정적인 손목으로 대신함 (벽 통과와 같은 방식)
+ */
+function handPoint(body, hand) {
+  const wrist = WRIST[hand];
+  for (const j of body.conf(hand) >= 2 ? [hand, wrist] : [wrist, hand]) {
+    if (body.conf(j) <= 0) continue;
+    const scr = stage.toScreen(body, j);
+    if (scr) return { j, scr, p3: body.pos(j) };
+  }
+  return null;
+}
+
 function handleHands(now) {
   for (const p of players) {
     const body = p.body;
     for (const hand of HANDS) {
       const key = hand;
       const prev = p.hands[key];
-      const scr = body && body.conf(hand) > 0 ? stage.toScreen(body, hand) : null;
-      if (!scr) { p.hands[key] = null; continue; }
-      const p3 = body.pos(hand);
-      const cur = { x: scr.x, y: scr.y, p3, t: now };
+      const hp = body && handPoint(body, hand);
+      if (!hp) continue;   // 잠깐 안 보이면 마지막 위치를 남겨 둠 → 다시 보이면 그 자리부터 선을 이음
+      const { scr, p3, j } = hp;
+      const cur = { x: scr.x, y: scr.y, p3, j, t: now };
       p.hands[key] = cur;
-      if (!prev || now - prev.t > 0.2) continue;
+      if (!prev || now - prev.t > RULE.handGap) continue;
+      if (prev.j !== j) continue;   // 손 ↔ 손목으로 바뀐 순간은 위치가 튀므로 빠르기를 재지 않음
       const dt = Math.max(1e-3, now - prev.t);
       const speed = Math.hypot(p3.x - prev.p3.x, p3.y - prev.p3.y, p3.z - prev.p3.z) / dt;   // m/s
       const fast = speed >= RULE.swipeSpeed;

@@ -30,11 +30,14 @@ export class Player {
   get body() { return this.present ? this.client.bodies.get(this.bodyId) : null; }
 }
 
-/** 화면에 보이는 사람 중 시작할 N명 고르기 (가까운 사람 우선) → 화면 왼쪽부터 정렬 */
+/**
+ * 화면에 보이는 사람 중 시작할 N명 고르기 → 화면 왼쪽부터 정렬
+ * client.bodies 에는 인식 거리(1~3.6m, femto-client RANGE) 안의 사람만 있고, 그중 카메라에 가까운 사람 우선
+ */
 export function pickBodies(client, n, mirror) {
   const list = [...client.bodies.values()]
     .filter(b => b.conf(J.Pelvis) > 0)
-    .sort((a, b) => a.pos(J.Pelvis).z - b.pos(J.Pelvis).z)
+    .sort((a, b) => a.depth() - b.depth())
     .slice(0, n);
   // 거울 모드면 카메라 x가 작을수록 화면 오른쪽 → 화면 왼쪽부터 P1
   return list.sort((a, b) => (mirror ? -1 : 1) * (a.pos(J.Pelvis).x - b.pos(J.Pelvis).x));

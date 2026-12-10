@@ -99,7 +99,7 @@ export class HandPointer {
     let best = null, bestZ = Infinity;
     for (const b of this.client.bodies.values()) {
       if (!handToScreen(b, this.mirror)) continue;
-      const z = b.pos(J.Pelvis).z;
+      const z = b.depth();
       if (z < bestZ) { best = b; bestZ = z; }
     }
     return best;

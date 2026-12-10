@@ -71,11 +71,25 @@ class Body {
   /** 관절 위치 {x,y,z} (미터, y 위) */
   pos(i) { return { x: this.j[i * 4], y: this.j[i * 4 + 1], z: this.j[i * 4 + 2] }; }
   conf(i) { return this.j[i * 4 + 3]; }
+  /** 카메라에서 떨어진 거리(m): 골반, 안 잡히면 가슴·목. 모두 안 잡히면 NaN */
+  depth() {
+    for (const i of [J.Pelvis, J.SpineChest, J.Neck]) if (this.conf(i) > 0) return this.pos(i).z;
+    return NaN;
+  }
+}
+
+// ───────── 인식 거리: 이 안에 있는 사람만 게임에 잡힘 (모든 게임 공통) ─────────
+// 이미 잡힌 사람은 경계에서 깜빡이지 않게 KEEP 만큼 더 너그럽게 유지
+export const RANGE = { near: 1.0, far: 3.6, keep: 0.2 };
+function inRange(z, already) {
+  const m = already ? RANGE.keep : 0;
+  return z >= RANGE.near - m && z <= RANGE.far + m;
 }
 
 export class FemtoClient {
   constructor({ sim = 0, video = true } = {}) {
-    this.bodies = new Map();
+    this.bodies = new Map();     // 인식 거리(RANGE) 안의 사람만. 게임은 이것만 씀
+    this.tracked = new Map();    // 카메라에 잡힌 모든 사람 (거리 밖 포함, 떨림 보정 유지용)
     this.people = new Map();     // pid → { name, color }
     this.status = { state: 'starting', message: '에이전트 연결 중…' };
     this.connected = false;
@@ -111,6 +125,7 @@ export class FemtoClient {
       this.status = { state: 'error', message: '에이전트에 연결할 수 없습니다. run.bat 이 실행 중인지 확인하세요.' };
       this.onStatus?.(this.status);
       this.bodies.clear();
+      this.tracked.clear();
       setTimeout(() => this.connect(), 1500);
     };
   }
@@ -121,12 +136,14 @@ export class FemtoClient {
     const t = f.t / 1e6, seen = new Set();
     for (const b of f.bodies) {
       seen.add(b.id);
-      let body = this.bodies.get(b.id);
-      if (!body) { body = new Body(b.id); this.bodies.set(b.id, body); }
+      let body = this.tracked.get(b.id);
+      if (!body) { body = new Body(b.id); this.tracked.set(b.id, body); }
       body.pid = b.pid ?? null;
       body.set(b.j, b.p2, t);
+      if (inRange(body.depth(), this.bodies.has(b.id))) this.bodies.set(b.id, body);
+      else this.bodies.delete(b.id);
     }
-    for (const id of [...this.bodies.keys()]) if (!seen.has(id)) this.bodies.delete(id);
+    for (const id of [...this.tracked.keys()]) if (!seen.has(id)) { this.tracked.delete(id); this.bodies.delete(id); }
     this.onFrame?.();
   }
 }
